@@ -1,0 +1,43 @@
+{
+  "name": "agent-office",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "db:push": "tsx --env-file=.env node_modules/drizzle-kit/bin.cjs push",
+    "seed": "tsx --env-file=.env src/seed.ts",
+    "office:send": "tsx --env-file=.env src/cli/send.ts",
+    "office:run": "tsx --env-file=.env src/cli/run.ts"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/develyst1/ai-agent-workspace-v2.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "bugs": {
+    "url": "https://github.com/develyst1/ai-agent-workspace-v2/issues"
+  },
+  "homepage": "https://github.com/develyst1/ai-agent-workspace-v2#readme",
+  "private": "true",
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.221",
+    "drizzle-orm": "^0.45.2",
+    "postgres": "^3.4.9",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "^26.1.2",
+    "drizzle-kit": "^0.31.10",
+    "tsx": "^4.23.5",
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.10"
+  }
+}
