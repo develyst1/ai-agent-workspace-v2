@@ -12,7 +12,9 @@
 
 - **Runtime คือ Node ไม่ใช่ Bun** — Agent SDK spawn ตัว Claude Code CLI เป็น subprocess และ Node คือ runtime ที่ vendor รองรับ ห้ามเปลี่ยนไป `bun run` ในแพ็กเกจนี้
 - **Package manager คือ `npm`** (เครื่องเป้าหมายไม่มี pnpm)
-- **DB**: `postgresql://postgres:smart2026%23@154.197.124.206:5432/agent_office` — เซิร์ฟเวอร์นี้ยังมี DB ของลูกค้าอีก 10 ตัว **ห้ามรัน DDL/DML ใดๆ นอก database `agent_office` และ `agent_office_test`**
+- **ห้ามเขียน credential ลงไฟล์ใดๆ ที่ commit ได้ — เด็ดขาด** ทุกคำสั่งที่ต้องต่อ DB ให้ใช้ตัวแปรที่ source มาจาก `.env` (`$DATABASE_URL`, `$TEST_DATABASE_URL`, `$ADMIN_DATABASE_URL`) ห้ามพิมพ์ host/user/password ลงในคำสั่ง ในโค้ด หรือในเอกสาร
+- **DB**: เซิร์ฟเวอร์ที่ `.env` ชี้ไปมี DB ของลูกค้าอีก 10 ตัวอยู่ด้วย **ห้ามรัน DDL/DML ใดๆ นอก database `agent_office` และ `agent_office_test`**
+- ก่อนรันคำสั่งที่ใช้ `$DATABASE_URL` ให้ source ก่อนเสมอ: `set -a; . ./.env; set +a`
 - **`.env` ต้องอยู่ใน `.gitignore` เสมอ** — commit ได้เฉพาะ `.env.example` ที่เป็น placeholder ห้ามมีรหัสผ่านจริงใน commit ใดๆ
 - `cwd` ที่ส่งเข้า `query()` ต้องเป็น absolute path เดิมทุก turn ของ agent คนนั้น — Agent SDK เก็บ session ที่ `~/.claude/projects/<encoded-cwd>/<session-id>.jsonl` ถ้า `cwd` เพี้ยน `resume` จะ**เงียบๆ เปิด session ใหม่** ไม่ error
 - ทุกไฟล์ TypeScript ใช้ `import type` สำหรับ type-only import
@@ -55,16 +57,40 @@
 - Consumes: —
 - Produces: `db` (drizzle instance), ตาราง `offices` `agents` `edges` `messages` `items` `events` พร้อม type `Office` `Agent` `Message` `Item`
 
-- [ ] **Step 1: สร้าง database ทั้งสองตัวบนเซิร์ฟเวอร์**
+- [ ] **Step 1: สร้าง `.gitignore` และ `.env` ก่อนอย่างอื่นทั้งหมด**
+
+`.gitignore` (สร้างไฟล์นี้ก่อน — ป้องกันไม่ให้ `.env` หลุดเข้า git):
+```
+node_modules/
+.env
+dist/
+```
+
+จากนั้นสร้าง `.env` **ด้วยมือ** ตามโครงนี้ — ค่าจริงอยู่ในบันทึกของเจ้าของโปรเจค **ไม่อยู่ในเอกสารนี้ และห้ามเขียนค่าจริงกลับลงเอกสารใดๆ**:
+```
+DATABASE_URL=postgresql://<user>:<password>@<host>:5432/agent_office
+TEST_DATABASE_URL=postgresql://<user>:<password>@<host>:5432/agent_office_test
+ADMIN_DATABASE_URL=postgresql://<user>:<password>@<host>:5432/postgres
+OFFICE_WORKSPACE_ROOT=/c/Users/Admin/develyst/ai-agent-work/workspaces
+```
+
+แล้วตรวจทันที:
+```bash
+git check-ignore .env
+```
+Expected: พิมพ์ `.env` — **ถ้าไม่พิมพ์อะไรเลย หยุดทันที** ห้ามทำ step ต่อไป
+
+- [ ] **Step 2: สร้าง database ทั้งสองตัวบนเซิร์ฟเวอร์**
 
 ```bash
-psql "postgresql://postgres:smart2026%23@154.197.124.206:5432/postgres" \
+set -a; . ./.env; set +a
+psql "$ADMIN_DATABASE_URL" \
   -c "CREATE DATABASE agent_office;" \
   -c "CREATE DATABASE agent_office_test;"
 ```
 Expected: `CREATE DATABASE` สองบรรทัด
 
-- [ ] **Step 2: init แพ็กเกจและติดตั้ง dependency**
+- [ ] **Step 3: init แพ็กเกจและติดตั้ง dependency**
 
 ```bash
 cd /c/Users/Admin/develyst/ai-agent-work/ai-agent-workspace-v2
@@ -75,19 +101,13 @@ npm i -D typescript tsx vitest drizzle-kit @types/node
 ```
 Expected: `node_modules/` ถูกสร้าง ไม่มี ERR
 
-- [ ] **Step 3: เขียนไฟล์ config**
+- [ ] **Step 4: เขียนไฟล์ config ที่เหลือ**
 
-`.gitignore`:
+`.env.example` (placeholder เท่านั้น — ไฟล์นี้ commit ได้):
 ```
-node_modules/
-.env
-dist/
-```
-
-`.env.example`:
-```
-DATABASE_URL=postgresql://USER:PASSWORD@HOST:5432/agent_office
-TEST_DATABASE_URL=postgresql://USER:PASSWORD@HOST:5432/agent_office_test
+DATABASE_URL=postgresql://<user>:<password>@<host>:5432/agent_office
+TEST_DATABASE_URL=postgresql://<user>:<password>@<host>:5432/agent_office_test
+ADMIN_DATABASE_URL=postgresql://<user>:<password>@<host>:5432/postgres
 OFFICE_WORKSPACE_ROOT=/c/Users/Admin/develyst/ai-agent-work/workspaces
 ```
 
@@ -100,6 +120,7 @@ OFFICE_WORKSPACE_ROOT=/c/Users/Admin/develyst/ai-agent-work/workspaces
     "moduleResolution": "NodeNext",
     "strict": true,
     "verbatimModuleSyntax": true,
+    "allowImportingTsExtensions": true,
     "skipLibCheck": true,
     "noEmit": true,
     "types": ["node"]
@@ -132,18 +153,6 @@ export default {
   dbCredentials: { url: process.env.DATABASE_URL! },
 } satisfies Config;
 ```
-
-- [ ] **Step 4: สร้าง `.env` จริง (ไม่ commit)**
-
-```bash
-cat > .env <<'EOF'
-DATABASE_URL=postgresql://postgres:smart2026%23@154.197.124.206:5432/agent_office
-TEST_DATABASE_URL=postgresql://postgres:smart2026%23@154.197.124.206:5432/agent_office_test
-OFFICE_WORKSPACE_ROOT=/c/Users/Admin/develyst/ai-agent-work/workspaces
-EOF
-git check-ignore .env
-```
-Expected: `git check-ignore` พิมพ์ `.env` (แปลว่าถูก ignore แล้ว) ถ้าไม่พิมพ์อะไร = `.gitignore` ผิด ให้แก้ก่อนไปต่อ
 
 - [ ] **Step 5: เขียน `src/db/schema.ts`**
 
@@ -262,9 +271,9 @@ npm pkg set scripts.office:run="tsx --env-file=.env src/cli/run.ts"
 - [ ] **Step 8: push schema เข้า database ทั้งสองตัว**
 
 ```bash
-npx tsx --env-file=.env node_modules/drizzle-kit/bin.cjs push --force
-DATABASE_URL="postgresql://postgres:smart2026%23@154.197.124.206:5432/agent_office_test" \
-  npx tsx node_modules/drizzle-kit/bin.cjs push --force
+set -a; . ./.env; set +a
+npx tsx node_modules/drizzle-kit/bin.cjs push --force
+DATABASE_URL="$TEST_DATABASE_URL" npx tsx node_modules/drizzle-kit/bin.cjs push --force
 ```
 Expected: `[✓] Changes applied` ทั้งสองครั้ง
 
@@ -1808,7 +1817,7 @@ Expected: `ส่งให้ Porter แล้ว: อยากได้หน�
 
 ยืนยันในฐานข้อมูล:
 ```bash
-psql "postgresql://postgres:smart2026%23@154.197.124.206:5432/agent_office" \
+psql "$DATABASE_URL" \
   -c "SELECT from_kind, state, body FROM messages;"
 ```
 Expected: 1 แถว `human | pending | อยากได้หน้า login ...`
@@ -1831,15 +1840,15 @@ Expected — ต้องเห็นครบทั้ง 4 อย่างน�
 - [ ] **Step 5: ยืนยันผลในฐานข้อมูล**
 
 ```bash
-psql "postgresql://postgres:smart2026%23@154.197.124.206:5432/agent_office" -c \
+psql "$DATABASE_URL" -c \
 "SELECT key, kind, status FROM items ORDER BY key;"
 
-psql "postgresql://postgres:smart2026%23@154.197.124.206:5432/agent_office" -c \
+psql "$DATABASE_URL" -c \
 "SELECT a.name, m.state, m.chain_depth, left(m.body, 50) AS body
    FROM messages m LEFT JOIN agents a ON a.id = m.to_agent_id
   ORDER BY m.created_at;"
 
-psql "postgresql://postgres:smart2026%23@154.197.124.206:5432/agent_office" -c \
+psql "$DATABASE_URL" -c \
 "SELECT type, count(*) FROM events GROUP BY type ORDER BY 2 DESC;"
 ```
 
@@ -1851,7 +1860,7 @@ Expected:
 - [ ] **Step 6: ตรวจว่า session ถูกเก็บและ resume ได้**
 
 ```bash
-psql "postgresql://postgres:smart2026%23@154.197.124.206:5432/agent_office" -c \
+psql "$DATABASE_URL" -c \
 "SELECT name, session_id FROM agents ORDER BY name;"
 ls ~/.claude/projects/ | head
 ```
@@ -1861,7 +1870,7 @@ Expected: ทั้ง Porter และ Sober มี `session_id` ไม่เ�
 ```bash
 npm run office:send -- "เพิ่มปุ่ม logout ด้วย"
 npm run office:run
-psql "postgresql://postgres:smart2026%23@154.197.124.206:5432/agent_office" -c \
+psql "$DATABASE_URL" -c \
 "SELECT type, count(*) FROM events WHERE type = 'SESSION_LOST' GROUP BY type;"
 ```
 Expected: `(0 rows)` — ถ้ามีแถว แปลว่า `cwd` ไม่เสถียร ให้แก้ก่อนไปเฟส 1
