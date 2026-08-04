@@ -49,37 +49,39 @@ export async function seedDemoOffice(
     return { officeId: existing[0].id, porterId: porter.id, soberId: sober.id };
   }
 
-  const [office] = await database.insert(offices).values({
-    slug: "demo",
-    name: "Demo Office",
-    workspacePath: process.env.OFFICE_WORKSPACE_ROOT
-      ? `${process.env.OFFICE_WORKSPACE_ROOT}/demo`
-      : "/tmp/agent-office-demo",
-    rulesMd: OFFICE_RULES,
-  }).returning();
+  return await database.transaction(async (tx) => {
+    const [office] = await tx.insert(offices).values({
+      slug: "demo",
+      name: "Demo Office",
+      workspacePath: process.env.OFFICE_WORKSPACE_ROOT
+        ? `${process.env.OFFICE_WORKSPACE_ROOT}/demo`
+        : "/tmp/agent-office-demo",
+      rulesMd: OFFICE_RULES,
+    }).returning();
 
-  const inserted = await database.insert(agents).values([
-    {
-      officeId: office!.id, name: "Porter", role: "PM",
-      model: "claude-sonnet-5", effort: "medium", rulesMd: PORTER_RULES,
-      deniedTools: ["Bash(psql *)", "Bash(mysql *)", "Bash(cat *.env*)"],
-    },
-    {
-      officeId: office!.id, name: "Sober", role: "SA Lead",
-      model: "claude-opus-5", effort: "high", rulesMd: SOBER_RULES,
-      deniedTools: ["Bash(psql *)", "Bash(mysql *)", "Bash(cat *.env*)"],
-    },
-  ]).returning();
+    const inserted = await tx.insert(agents).values([
+      {
+        officeId: office!.id, name: "Porter", role: "PM",
+        model: "claude-sonnet-5", effort: "medium", rulesMd: PORTER_RULES,
+        deniedTools: ["Bash(psql *)", "Bash(mysql *)", "Bash(cat *.env*)"],
+      },
+      {
+        officeId: office!.id, name: "Sober", role: "SA Lead",
+        model: "claude-opus-5", effort: "high", rulesMd: SOBER_RULES,
+        deniedTools: ["Bash(psql *)", "Bash(mysql *)", "Bash(cat *.env*)"],
+      },
+    ]).returning();
 
-  const porter = inserted.find((a) => a.name === "Porter")!;
-  const sober = inserted.find((a) => a.name === "Sober")!;
+    const porter = inserted.find((a) => a.name === "Porter")!;
+    const sober = inserted.find((a) => a.name === "Sober")!;
 
-  await database.insert(edges).values([
-    { officeId: office!.id, fromAgentId: porter.id, toAgentId: sober.id },
-    { officeId: office!.id, fromAgentId: sober.id, toAgentId: porter.id },
-  ]);
+    await tx.insert(edges).values([
+      { officeId: office!.id, fromAgentId: porter.id, toAgentId: sober.id },
+      { officeId: office!.id, fromAgentId: sober.id, toAgentId: porter.id },
+    ]);
 
-  return { officeId: office!.id, porterId: porter.id, soberId: sober.id };
+    return { officeId: office!.id, porterId: porter.id, soberId: sober.id };
+  });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
