@@ -63,3 +63,41 @@ test("complete moves a claimed message to done", async () => {
   const again = await claimNext(db, porterId);
   expect(again).toBeNull();
 });
+
+test("two concurrent claims on one pending message yield exactly one winner", async () => {
+  const pushed = await push(db, {
+    officeId, fromKind: "human", toKind: "agent", toAgentId: porterId, body: "งานเดียว",
+  });
+
+  const [a, b] = await Promise.all([
+    claimNext(db, porterId),
+    claimNext(db, porterId),
+  ]);
+
+  const nonNull = [a, b].filter((m) => m !== null);
+  const nulls = [a, b].filter((m) => m === null);
+  expect(nonNull).toHaveLength(1);
+  expect(nulls).toHaveLength(1);
+  expect(nonNull[0]?.id).toBe(pushed.id);
+  expect(nonNull[0]?.body).toBe("งานเดียว");
+});
+
+test("three concurrent claims on three pending messages each win a distinct message", async () => {
+  await push(db, { officeId, fromKind: "human", toKind: "agent", toAgentId: porterId, body: "หนึ่ง" });
+  await push(db, { officeId, fromKind: "human", toKind: "agent", toAgentId: porterId, body: "สอง" });
+  await push(db, { officeId, fromKind: "human", toKind: "agent", toAgentId: porterId, body: "สาม" });
+
+  const results = await Promise.all([
+    claimNext(db, porterId),
+    claimNext(db, porterId),
+    claimNext(db, porterId),
+  ]);
+
+  expect(results.every((m) => m !== null)).toBe(true);
+
+  const ids = results.map((m) => m!.id);
+  expect(new Set(ids).size).toBe(3);
+
+  const bodies = results.map((m) => m!.body).sort();
+  expect(bodies).toEqual(["สอง", "สาม", "หนึ่ง"]);
+});

@@ -58,7 +58,7 @@ export async function claimNext(database: Db, agentId: string): Promise<Message 
        SELECT id FROM messages
         WHERE to_agent_id = ${agentId}
           AND state = 'pending'
-        ORDER BY created_at ASC
+        ORDER BY created_at ASC, id ASC
         FOR UPDATE SKIP LOCKED
         LIMIT 1
      )
