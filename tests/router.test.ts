@@ -1,9 +1,8 @@
 import { beforeEach, expect, test } from "vitest";
 import { db, resetDb } from "./helpers/db.ts";
 import { seedDemoOffice } from "../src/seed.ts";
-import { agents, edges } from "../src/db/schema.ts";
+import { agents, edges, offices } from "../src/db/schema.ts";
 import { allows, neighbors, resolveByName } from "../src/core/router.ts";
-import { eq } from "drizzle-orm";
 
 let officeId: string, porterId: string, soberId: string;
 
@@ -39,4 +38,40 @@ test("resolveByName finds an agent in the office", async () => {
   const found = await resolveByName(db, officeId, "Sober");
   expect(found?.id).toBe(soberId);
   expect(await resolveByName(db, officeId, "Nobody")).toBeNull();
+});
+
+test("cross-office name collision does not leak neighbors or authorization", async () => {
+  const [otherOffice] = await db.insert(offices).values({
+    slug: "other",
+    name: "Other Office",
+    workspacePath: "/tmp/agent-office-other",
+  }).returning();
+  const otherOfficeId = otherOffice!.id;
+
+  const [otherSober] = await db.insert(agents).values({
+    officeId: otherOfficeId, name: "Sober", role: "SA Lead", model: "claude-sonnet-5",
+  }).returning();
+  const otherSoberId = otherSober!.id;
+
+  const [otherPeer] = await db.insert(agents).values({
+    officeId: otherOfficeId, name: "Peer", role: "BE", model: "claude-sonnet-5",
+  }).returning();
+  await db.insert(edges).values({
+    officeId: otherOfficeId, fromAgentId: otherSoberId, toAgentId: otherPeer!.id,
+  });
+
+  // Porter (first office) must not gain a neighbor from the second office's same-named agent.
+  expect(await neighbors(db, porterId)).toEqual(["Sober"]);
+
+  // allows() for Porter -> "Sober" must still resolve within Porter's own office.
+  expect(await allows(db, porterId, "Sober")).toBe(true);
+
+  const firstOfficeSober = await resolveByName(db, officeId, "Sober");
+  const secondOfficeSober = await resolveByName(db, otherOfficeId, "Sober");
+  expect(firstOfficeSober?.id).toBe(soberId);
+  expect(secondOfficeSober?.id).toBe(otherSoberId);
+  expect(firstOfficeSober?.id).not.toBe(secondOfficeSober?.id);
+
+  // The second office's Sober has no edge to Porter, so it cannot reach across offices.
+  expect(await allows(db, otherSoberId, "Porter")).toBe(false);
 });
