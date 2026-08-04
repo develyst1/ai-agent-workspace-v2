@@ -74,3 +74,31 @@ test("brief attributes an agent sender by name", async () => {
   const brief = await buildBrief(db, agent, office, msg);
   expect(brief).toContain("จาก Porter");
 });
+
+test("brief references the related item key when the incoming message has one", async () => {
+  await db.insert(items).values({
+    officeId, key: "REQ-001", kind: "REQ", title: "ระบบ login",
+    status: "READY_FOR_SA", ownerAgentId: porterId,
+  });
+  const msg = await push(db, {
+    officeId, fromKind: "human", toKind: "agent", toAgentId: porterId,
+    body: "อัปเดตหน่อย", itemKey: "REQ-001",
+  });
+  const { office, agent } = await ctx(porterId);
+
+  const brief = await buildBrief(db, agent, office, msg);
+
+  expect(brief).toContain("(เกี่ยวกับ REQ-001)");
+});
+
+test("brief separates section headers with a blank line", async () => {
+  const msg = await push(db, {
+    officeId, fromKind: "human", toKind: "agent", toAgentId: porterId,
+    body: "อยากได้ระบบ login",
+  });
+  const { office, agent } = await ctx(porterId);
+
+  const brief = await buildBrief(db, agent, office, msg);
+
+  expect(brief).toContain("\n\n## ข้อความที่เข้ามา");
+});

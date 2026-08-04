@@ -8,7 +8,8 @@ export async function buildBrief(
   database: Db, agent: Agent, office: Office, incoming: Message,
 ): Promise<string> {
   const openItems = await database.select().from(items)
-    .where(and(eq(items.officeId, office.id), eq(items.ownerAgentId, agent.id), ne(items.status, "DONE")));
+    .where(and(eq(items.officeId, office.id), eq(items.ownerAgentId, agent.id), ne(items.status, "DONE")))
+    .orderBy(items.key);
 
   let senderLabel = "มนุษย์ (เจ้าของงาน)";
   if (incoming.fromKind === "agent" && incoming.fromAgentId) {
@@ -23,7 +24,7 @@ export async function buildBrief(
     ? openItems.map((i) => `- ${i.key} (${i.status}) — ${i.title}`).join("\n")
     : "- ไม่มี";
 
-  return [
+  const lines: (string | null)[] = [
     `คุณคือ **${agent.name}** ตำแหน่ง ${agent.role} ของออฟฟิศ \`${office.slug}\``,
     "",
     "## งานค้างของคุณ",
@@ -31,12 +32,14 @@ export async function buildBrief(
     "",
     "## ข้อความที่เข้ามา",
     `[${senderLabel}] ${incoming.body}`,
-    incoming.itemKey ? `(เกี่ยวกับ ${incoming.itemKey})` : "",
+    incoming.itemKey ? `(เกี่ยวกับ ${incoming.itemKey})` : null,
     "",
     "## สิ่งที่คุณทำได้",
     `- \`handoff\` ส่งงานต่อได้เฉพาะ: ${canSendTo.length ? canSendTo.join(", ") : "ไม่มีใคร"}`,
     "- `set_status` สร้างหรือเปลี่ยนสถานะรายการงาน",
     "",
     "ทำงานของคุณให้เสร็จใน turn นี้ แล้วจบ — อย่ารอคำตอบจากใคร",
-  ].filter((l) => l !== "").join("\n");
+  ];
+
+  return lines.filter((l) => l !== null).join("\n");
 }
