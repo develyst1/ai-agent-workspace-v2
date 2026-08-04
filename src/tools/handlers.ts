@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
-import { items } from "../db/schema.ts";
+import { agents, items } from "../db/schema.ts";
 import { push } from "../core/mailbox.ts";
 import { allows, neighbors, resolveByName } from "../core/router.ts";
 
@@ -16,10 +16,25 @@ export type ToolContext = {
 
 export type ToolResult = { text: string; isError: boolean };
 
+async function assertCallerBelongsToOffice(ctx: ToolContext): Promise<ToolResult | null> {
+  const rows = await ctx.db.select().from(agents).where(eq(agents.id, ctx.agentId));
+  const agent = rows[0];
+  if (!agent || agent.officeId !== ctx.officeId) {
+    return {
+      isError: true,
+      text: `REJECTED: ตัวตนของผู้เรียกไม่ตรงกับออฟฟิศที่อ้าง — ไม่ดำเนินการ`,
+    };
+  }
+  return null;
+}
+
 export async function handleHandoff(
   ctx: ToolContext,
   args: { to: string; body: string; itemKey?: string },
 ): Promise<ToolResult> {
+  const identityError = await assertCallerBelongsToOffice(ctx);
+  if (identityError) return identityError;
+
   if (ctx.chainDepth >= MAX_CHAIN_DEPTH) {
     return {
       isError: true,
@@ -58,15 +73,12 @@ export async function handleSetStatus(
   ctx: ToolContext,
   args: { key: string; kind: string; title: string; status: string },
 ): Promise<ToolResult> {
+  const identityError = await assertCallerBelongsToOffice(ctx);
+  if (identityError) return identityError;
+
   const existing = await ctx.db.select().from(items)
     .where(and(eq(items.officeId, ctx.officeId), eq(items.key, args.key)));
-
-  if (existing[0]) {
-    await ctx.db.update(items)
-      .set({ status: args.status, title: args.title, ownerAgentId: ctx.agentId, updatedAt: new Date() })
-      .where(eq(items.id, existing[0].id));
-    return { isError: false, text: `${args.key} → ${args.status}` };
-  }
+  const isNew = !existing[0];
 
   await ctx.db.insert(items).values({
     officeId: ctx.officeId,
@@ -75,6 +87,12 @@ export async function handleSetStatus(
     title: args.title,
     status: args.status,
     ownerAgentId: ctx.agentId,
+  }).onConflictDoUpdate({
+    target: [items.officeId, items.key],
+    set: { status: args.status, title: args.title, ownerAgentId: ctx.agentId, updatedAt: new Date() },
   });
-  return { isError: false, text: `สร้าง ${args.key} สถานะ ${args.status}` };
+
+  return isNew
+    ? { isError: false, text: `สร้าง ${args.key} สถานะ ${args.status}` }
+    : { isError: false, text: `${args.key} → ${args.status}` };
 }

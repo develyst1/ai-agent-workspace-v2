@@ -2,7 +2,7 @@ import { beforeEach, expect, test } from "vitest";
 import { eq } from "drizzle-orm";
 import { db, resetDb } from "./helpers/db.ts";
 import { seedDemoOffice } from "../src/seed.ts";
-import { items, messages } from "../src/db/schema.ts";
+import { items, messages, offices } from "../src/db/schema.ts";
 import { handleHandoff, handleSetStatus } from "../src/tools/handlers.ts";
 import type { ToolContext } from "../src/tools/handlers.ts";
 
@@ -73,4 +73,53 @@ test("set_status updates an existing item instead of duplicating", async () => {
   expect(rows).toHaveLength(1);
   expect(rows[0]!.status).toBe("IN_SPEC");
   expect(rows[0]!.ownerAgentId).toBe(soberId);
+});
+
+test("handoff is rejected when caller's claimed office does not match their real office", async () => {
+  const [otherOffice] = await db.insert(offices).values({
+    slug: "other",
+    name: "Other Office",
+    workspacePath: "/tmp/agent-office-other",
+  }).returning();
+
+  const mismatchedCtx: ToolContext = { ...porterCtx, officeId: otherOffice!.id };
+  const result = await handleHandoff(mismatchedCtx, { to: "Sober", body: "ทำให้หน่อย" });
+
+  expect(result.isError).toBe(true);
+  expect(result.text).toContain("REJECTED");
+  expect(await db.select().from(messages)).toHaveLength(0);
+});
+
+test("set_status is rejected when caller's claimed office does not match their real office", async () => {
+  const [otherOffice] = await db.insert(offices).values({
+    slug: "other",
+    name: "Other Office",
+    workspacePath: "/tmp/agent-office-other",
+  }).returning();
+
+  const mismatchedCtx: ToolContext = { ...porterCtx, officeId: otherOffice!.id };
+  const result = await handleSetStatus(mismatchedCtx, {
+    key: "REQ-001", kind: "REQ", title: "ระบบ login", status: "READY_FOR_SA",
+  });
+
+  expect(result.isError).toBe(true);
+  expect(result.text).toContain("REJECTED");
+  expect(await db.select().from(items)).toHaveLength(0);
+});
+
+test("concurrent set_status calls for the same new key create exactly one row", async () => {
+  const [r1, r2] = await Promise.all([
+    handleSetStatus(porterCtx, {
+      key: "REQ-CONC", kind: "REQ", title: "ระบบ login", status: "READY_FOR_SA",
+    }),
+    handleSetStatus(porterCtx, {
+      key: "REQ-CONC", kind: "REQ", title: "ระบบ login", status: "READY_FOR_SA",
+    }),
+  ]);
+
+  expect(r1.isError).toBe(false);
+  expect(r2.isError).toBe(false);
+
+  const rows = await db.select().from(items).where(eq(items.key, "REQ-CONC"));
+  expect(rows).toHaveLength(1);
 });
