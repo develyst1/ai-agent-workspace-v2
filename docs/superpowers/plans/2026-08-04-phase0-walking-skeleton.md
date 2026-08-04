@@ -934,14 +934,14 @@ export async function buildBrief(
     "",
     "## ข้อความที่เข้ามา",
     `[${senderLabel}] ${incoming.body}`,
-    incoming.itemKey ? `(เกี่ยวกับ ${incoming.itemKey})` : "",
+    incoming.itemKey ? `(เกี่ยวกับ ${incoming.itemKey})` : null,
     "",
     "## สิ่งที่คุณทำได้",
     `- \`handoff\` ส่งงานต่อได้เฉพาะ: ${canSendTo.length ? canSendTo.join(", ") : "ไม่มีใคร"}`,
     "- `set_status` สร้างหรือเปลี่ยนสถานะรายการงาน",
     "",
     "ทำงานของคุณให้เสร็จใน turn นี้ แล้วจบ — อย่ารอคำตอบจากใคร",
-  ].filter((l) => l !== "").join("\n");
+  ].filter((l) => l !== null).join("\n");
 }
 ```
 
