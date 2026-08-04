@@ -1538,26 +1538,34 @@ export async function runTurn(
   let costUsd = 0;
   let sessionId: string | null = null;
 
-  for await (const message of query({ prompt: brief, options } as never)) {
-    const found = extractSessionId(message);
-    if (found) sessionId = found;
+  try {
+    for await (const message of query({ prompt: brief, options } as never)) {
+      const found = extractSessionId(message);
+      if (found) sessionId = found;
 
-    const cost = extractCostUsd(message);
-    if (cost !== null) costUsd = cost;
+      const cost = extractCostUsd(message);
+      if (cost !== null) costUsd = cost;
 
-    const event = mapMessage(message);
-    if (event) await recordEvent(database, office.id, agent.id, event);
-  }
-
-  if (requestedSession && sessionId && sessionId !== requestedSession) {
+      const event = mapMessage(message);
+      if (event) await recordEvent(database, office.id, agent.id, event);
+    }
+  } catch (error) {
     await recordEvent(database, office.id, agent.id, {
-      type: "SESSION_LOST",
-      payload: { requested: requestedSession, got: sessionId, cwd: office.workspacePath },
+      type: "turn_stream_failed",
+      payload: { message: String(error), costUsd, sessionId },
     });
-  }
+    throw error;
+  } finally {
+    if (requestedSession && sessionId && sessionId !== requestedSession) {
+      await recordEvent(database, office.id, agent.id, {
+        type: "SESSION_LOST",
+        payload: { requested: requestedSession, got: sessionId, cwd: office.workspacePath },
+      });
+    }
 
-  if (sessionId) {
-    await database.update(agents).set({ sessionId }).where(eq(agents.id, agent.id));
+    if (sessionId) {
+      await database.update(agents).set({ sessionId }).where(eq(agents.id, agent.id));
+    }
   }
 
   return { costUsd, sessionId };
