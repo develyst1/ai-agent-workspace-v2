@@ -67,3 +67,17 @@ test("stops at maxTurns even if work remains", async () => {
 
   expect(turns).toBe(2);
 });
+
+test("a failing turn still releases the message instead of jamming the queue", async () => {
+  await push(db, { officeId, fromKind: "human", toKind: "agent", toAgentId: porterId, body: "งาน" });
+
+  const turns = await runOffice(db, "demo", {
+    runTurnFn: async () => {
+      throw new Error("boom");
+    },
+  });
+
+  expect(turns).toBe(1);
+  const rows = await db.select().from(messages);
+  expect(rows[0]!.state).toBe("done");
+});

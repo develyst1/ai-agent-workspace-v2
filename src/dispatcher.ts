@@ -24,7 +24,7 @@ export async function runOffice(
   const [office] = await database.select().from(offices).where(eq(offices.slug, officeSlug));
   if (!office) throw new Error(`ไม่พบ office slug "${officeSlug}"`);
 
-  const staff = await database.select().from(agents).where(eq(agents.officeId, office.id));
+  const staff = await database.select().from(agents).where(eq(agents.officeId, office.id)).orderBy(agents.name);
 
   let turns = 0;
   while (turns < maxTurns) {
@@ -44,14 +44,18 @@ export async function runOffice(
         const result = await runner(database, agent, office, incoming);
         console.log(`[turn ${turns}] ${agent.name} จบ (${result.costUsd.toFixed(4)} USD)`);
       } catch (error) {
-        await recordEvent(database, office.id, agent.id, {
-          type: "turn_failed",
-          payload: { message: String(error) },
-        });
+        try {
+          await recordEvent(database, office.id, agent.id, {
+            type: "turn_failed",
+            payload: { message: String(error) },
+          });
+        } catch {
+          // logging must never be what breaks the loop
+        }
         console.error(`[turn ${turns}] ${agent.name} พัง:`, error);
+      } finally {
+        await complete(database, incoming.id);
       }
-
-      await complete(database, incoming.id);
     }
 
     if (!didWork) break;
