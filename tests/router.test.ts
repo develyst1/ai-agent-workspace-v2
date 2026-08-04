@@ -61,6 +61,8 @@ test("cross-office name collision does not leak neighbors or authorization", asy
   });
 
   // Porter (first office) must not gain a neighbor from the second office's same-named agent.
+  // This assertion catches duplicate matches (if both Sobers were returned) but cannot distinguish
+  // which row was joined, since neighbors() returns names, not ids.
   expect(await neighbors(db, porterId)).toEqual(["Sober"]);
 
   // allows() for Porter -> "Sober" must still resolve within Porter's own office.
